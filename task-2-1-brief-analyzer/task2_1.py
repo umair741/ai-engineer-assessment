@@ -1,26 +1,26 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, UploadFile, File
 from pydantic import BaseModel
 import google.generativeai as genai
 import json
 import os
+import fitz  # PyMuPDF
 from dotenv import load_dotenv
 
 load_dotenv()
 genai.configure(api_key=os.getenv("GOOGLE_API_KEY"))
-model = genai.GenerativeModel("gemini-3-flash-preview")
+model = genai.GenerativeModel("gemini-1.5-flash")
 
 app = FastAPI()
 
 class BriefRequest(BaseModel):
     brief_text: str
 
-@app.post("/analyze-brief")
-def analyze_brief(request: BriefRequest):
+def analyze(text: str):
     prompt = f"""
     You are an advertising strategist.
     Analyze this campaign brief and return ONLY valid JSON:
 
-    {request.brief_text}
+    {text}
 
     Return this exact structure:
     {{
@@ -31,8 +31,22 @@ def analyze_brief(request: BriefRequest):
         "risks": ["risk 1", "risk 2"]
     }}
     """
-
     response = model.generate_content(prompt)
-    text = response.text.strip().replace("```json", "").replace("```", "").strip()
-    result = json.loads(text)
-    return result
+    text_clean = response.text.strip().replace("```json", "").replace("```", "").strip()
+    return json.loads(text_clean)
+
+# Plain text endpoint
+@app.post("/analyze-brief")
+def analyze_brief(request: BriefRequest):
+    return analyze(request.brief_text)
+
+
+@app.post("/upload-pdf")
+async def upload_pdf(file: UploadFile = File(...)):
+    pdf_bytes = await file.read()
+    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    text = ""
+    for page in doc:
+        text += page.get_text()
+    doc.close()
+    return analyze(text)
